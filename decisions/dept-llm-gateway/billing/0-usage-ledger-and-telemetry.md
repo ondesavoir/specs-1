@@ -17,7 +17,7 @@ status: approved
 | 字段组 | 契约 |
 |---|---|
 | 来源 | `source ∈ {gateway, plugin, company_billing_api}`；`provider_bucket ∈ {private, company}`；`identity_source ∈ {worker_id, sso, username, git_email, machine_id}`，缺省 `worker_id`；插件如实上报实际使用的身份来源，降级链回退时不冒充 `worker_id` |
-| 身份 | `user_account`（必填，由服务端按调用方规则绑定，D7；`identity_source='worker_id'` 时为工号，其余来源为对应身份值）、`department`；插件记录另必须携带 `session_id` 与 `turn_id`（D2） |
+| 身份 | `user_account`（必填）与 `department` 按 D7 绑定。插件的 `identity_source` 记录插件取得本地身份时使用的来源，仅供审计。插件记录必须携带 `session_id` 与 `turn_id`（D2） |
 | 模型 | `model_id` 必填非空，分模型报表依赖它；`stop_reason` 不入账本，报文携带按未知字段拒绝（D6） |
 | 用量 | `input / output / cached_read / cached_write / reasoning_tokens` 五项非负分量；`total_tokens` 由五项生成，调用方一般不传总量，携带时必须等于五项之和 |
 | 事实区分 | `usage_missing=true` 表示未观测到 usage，此时五项必须为零；与上游明确报告零 token 是两条不同事实 |
@@ -56,9 +56,9 @@ status: approved
 
 - 五项分量非负，且总和不超过 `BIGINT` 上界；`ttft_ms`、`duration_ms` 在 `[0, 2147483647]`（`INTEGER`）内。
 - `http_status` 为 100–599，或 0 表示未测量；`credential_fingerprint` 匹配 `^[0-9a-f]{8,64}$`。
-- 枚举、必填项与长度按 D1、D2；`usage_missing` 与分量的一致性按 D1。
+- 枚举、必填项与分量一致性按 D1、D2。`idempotency_key` 与 `writer_identity` 上限为 200 字节，`user_account`、`department`、`model_id`、`session_id`、`turn_id` 与 `request_id` 上限为 256 字节，`event_kind` 上限为 64 字节。文本须为合法 UTF-8，拒绝 NUL 与孤立 UTF-16 代理项。
 
-任一记录非法时整批拒绝、零写入，错误定位第一条非法记录的位置与字段（`record <i>: <field>: <reason>`）。HTTP 层把字段校验失败映射为带 `records[].index/field/reason` 的 `400`；数据库故障映射为可重试的 `503`。
+批次通过 D6 的报文协议检查后，按记录顺序校验。对同一条记录，用量入口先检查该调用方能否提交其来源和拨测标志，再按键在报文中出现的顺序返回首个值解码错误。解码全部通过后，按存储校验固定的字段顺序返回首个字段错误。任一记录非法时，整批零写入并返回 `400 invalid_record`，通过 `records[].index/field/reason` 定位首条错误。存储故障返回可重试的 `503 store_unavailable`。
 
 为什么必须在写库前拦截：超范围值到 SQL 才失败时，整批被报成 `503`，客户端会反复重传同一份永远无法入库的批次；按字段拒绝让上报端能修正数据而不是无限重试。
 
@@ -80,7 +80,7 @@ status: approved
 
 凭据原值不进入账本、事件或日志；跨来源关联只靠不可逆短指纹。审计的价值在于可追溯，而不在于复现凭据。
 
-字段名检查覆盖不了自由文本取值里的凭据（如 `detail.message` 携带上游错误原文）：自由文本的脱敏责任在事件产生方，上报前必须去除凭据并截断外部错误文本；存储层不承诺识别自由文本内容中的凭据。服务端日志不记录 `detail` 原文，只记录 `event_kind`、幂等键与拒绝原因。
+事件详情最多 64 层容器（包括根对象），单个数值字面量最多 128 字节，指数在 −1000 至 1000 内；同样拒绝非法 UTF-8、NUL 与孤立代理项。字段名检查覆盖不了自由文本取值里的凭据，事件产生方上报前须去除凭据并截断外部错误文本。拒绝日志只记录拒绝原因、`event_kind` 与幂等键，后两者各截断至最多 64 字节，保留完整 UTF-8 字符。
 
 ## D6 遥测 HTTP 契约
 
@@ -92,9 +92,9 @@ status: approved
 两个入口共同遵守：
 
 - 字段 `snake_case`；两个入口拒绝各自报文中的未知字段。`POST /v1/telemetry/usage` 的 `records` 元素可选携带 `total_tokens`，携带时必须等于五项分量之和；事件报文没有 token 分量，携带 `total_tokens` 按未知字段拒绝。`stop_reason` 不入账本，两个入口都不接收。
-- 在 1 MiB 请求体上限内，请求体必须是单个 JSON 对象：顶层非对象报文（`null`、数组、标量、空体）返回 `400 invalid_json` 且不触达写入层；顶层对象解码后必须已到 EOF，任何尾随内容（含多余闭合分隔符）返回 `400` 且不触达写入层。超过上限的请求一律 `413`，不因报文形状改判 `400`。
-- 请求体上限 1 MiB，超限 `413`；字段非法 `400`（`invalid_record`/`invalid_json`/`empty_batch`/`batch_too_large`）；存储故障 `503`（`store_unavailable`），客户端可重传，幂等保证不双记账。
-- 挂载方式为 `NewHandler(...).Register(mux)`，由装配轨道在 `cmd/server/` 装配；本契约不启动 HTTP Server。
+- 先校验调用方再读取请求体。缺少已认证身份、身份全为空白或角色未被识别时，返回 `401 unauthorized`。服务端注入的身份存在非法 UTF-8、NUL 或超过 200 字节，或注入的插件部门存在非法 UTF-8、NUL 或超过 256 字节时，返回 `503 invalid_caller_context`，客户端保留队列重试。内部调用方的部门属性不参与此校验。
+- 调用方检查通过后，请求体超过 1 MiB 返回 `413 request_too_large`。请求体须为一个 JSON 对象，顶层非对象、尾随内容、`records:null`、顶层或记录对象出现未知或重复的键，均返回 `400 invalid_json`。键名区分大小写。这些检查在写入之前完成。
+- 空批返回 `400 empty_batch`，超过 100 条返回 `400 batch_too_large`，字段错误及存储故障遵循 D3。
 
 客户端对错误与本地容量的处理边界（插件队列契约）：
 
@@ -120,7 +120,7 @@ status: approved
 - `user_account`、`department` 不信任客户端自报值：插件调用方的 `user_account` 就是已认证的调用方本人，由服务端按其认证身份绑定；网关、拨测这类经授权的内部调用方，写入的是它们观测到的员工账号或拨测账号（服务端校验其内部调用方授权），不是内部服务自身的身份。
 - 只有经授权的内部调用方可以写 `source='gateway'` 或设置 `is_probe`；插件调用方只能以 `source='plugin'` 上报，装配层拒绝其他调用方提交拨测标记或网关来源，避免私有用量误带 `is_probe` 制造虚假双源差额。
 - 幂等键与插件轮次去重都绑定到记账行的 `user_account`（D2 的唯一范围），去重范围跟随这个账号：插件行即已认证调用方，内部调用方行即其观测到的员工或拨测账号；两个员工的相同键或相同会话轮次互不冲突。审计事件的幂等仍绑定已认证的写入方身份（D5）。
-- 鉴权落地前，遥测入口不对外开放。
+- 只有显式启用并完成可信入口鉴权配置时，网关才对外提供遥测入口。可信入口完成插件认证并注入工号与部门，网关在通过专用客户端 CA 验证的入口连接上接收这两个身份属性。插件 HTTP 入口只提供插件角色。网关和主动拨测通过服务进程内的存储接口写入。
 
 `company_billing_api` 与 `sso` 只预留枚举位与入库能力，实际对接协议、身份绑定与口径由后续 ADR 定义。
 
@@ -162,13 +162,13 @@ status: approved
 - `company_billing_api` 的实际对接协议与 `sso` 身份绑定：预留位已可入库，对接时另立 ADR。
 - 账本保留期、归档与容量治理：v1 不承诺清理策略，由后续运维决策承接。
 - CodeAgent 的输出 token 是否已包含推理 token：真机联调时确认（由插件接入轨道承接）；若已包含，插件上报前须扣除，避免与 `reasoning_tokens` 重复计。
-- 装配层鉴权与来源限制的具体机制：由接口接入设计定义（D7）。
+- 真实入口证书签发与轮换、员工身份供应及真实插件联调由部署与接入轨道承接。
 - 多实例部署协调：迁移执行器已用 advisory lock 串行，实例级协调由部署设计承接。
 
 ## 落地顺序
 
 1. 迁移与存储层：`0001_token_usage_ledger`、`0002_sla_and_audit_events`、幂等写入、写库前校验、汇总与对账。迁移编号按 main 最新编号顺延（新仓库从 `0001` 起）。
-2. 遥测入口：两个 Handler 与报文校验，与存储层同一实现 PR（dept-llm-gateway#1）。该 PR 按本 ADR 定稿修订（`reasoning_tokens`、`identity_source` 扩展、事件入口批量、身份范围去重）后才合并。
+2. 遥测入口：两个批量处理器与报文校验，和存储层一同交付。
 3. 装配与鉴权、插件 `telemetry.ts` 与 `prober` 接入按各自轨道推进，消费本 ADR 的接缝；插件按定稿对齐报文并实现 `invalid_record` 死信。
 
 阶段 1、2 不改变路由行为；阶段 3 起遥测入口才对外可达，鉴权边界随装配生效。
