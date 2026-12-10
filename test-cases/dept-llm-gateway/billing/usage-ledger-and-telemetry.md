@@ -1,6 +1,6 @@
 # 权威 Token 账本与遥测核心用例
 
-决策依据为[账本与遥测根 ADR](../../../decisions/dept-llm-gateway/billing/0-usage-ledger-and-telemetry.md)。服务端实现 PR（`dept-llm-gateway#1`）相关义务暂为 `Missing`；插件客户端错误响应、本地容量裁剪、启动迁移保护与两条直接丢弃兜底路径的证据已按 `ora-space/codeagent-agent-ora-plugin` [`c99b153`](https://github.com/ora-space/codeagent-agent-ora-plugin/commit/c99b153a6d7ef9dbe8cc3e73e2f5227e07248de6) 如实登记为 `Covered` / `Partial`（账本 ADR 整体保持 `approved`）。
+决策依据为[账本与遥测根 ADR](../../../decisions/dept-llm-gateway/billing/0-usage-ledger-and-telemetry.md)。各项证据链接固定到验证过的提交。生产入口证书签发、用户身份供应与真实终端联调由接入验收承接。
 
 ## Idempotent Writes Never Double Count Within An Authenticated Identity
 
@@ -8,10 +8,10 @@
 
 | 验证义务 | 证据 |
 |---|---|
-| 同一工号同一幂等键重传返回 duplicate，不产生第二行；同一工号同一 `(session_id, turn_id)` 换幂等键重传同样返回 duplicate。 | Missing |
-| 两个不同工号使用相同幂等键、相同会话轮次分别写入，两行都插入，互不冲突。 | Missing |
-| 批内两种唯一约束交叉命中（换键重传旧轮次 + 同键新轮次）时，逐条结果按实际插入行的完整身份（工号 + 幂等键 + 来源 + 会话 + 轮次）映射，不把重传标成 inserted、新轮次标成 duplicate；批内同身份重复只有第一条算插入。 | Missing |
-| 写入失败原样返回错误，存储层不吞错、不无限重试；账本写入失败不阻塞模型转发与策略发布。 | Missing |
+| 同一工号同一幂等键重传返回 duplicate，不产生第二行；同一工号同一 `(session_id, turn_id)` 换幂等键重传同样返回 duplicate。 | Covered：[`TestRecordUsageIsIdempotentByKey`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/usage_test.go#L70)、[`TestPluginTurnIsIdempotentAcrossKeys`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/usage_test.go#L89) |
+| 两个不同工号使用相同幂等键、相同会话轮次分别写入，两行都插入，互不冲突。 | Covered：[`TestIdempotencyIsScopedToUserAccount`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/usage_test.go#L121) |
+| 批内两种唯一约束交叉命中（换键重传旧轮次 + 同键新轮次）时，逐条结果按实际插入行的完整身份（工号 + 幂等键 + 来源 + 会话 + 轮次）映射，不把重传标成 inserted、新轮次标成 duplicate；批内同身份重复只有第一条算插入。 | Covered：[`TestBatchCrossConstraintOutcomes`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/usage_test.go#L299)、[`TestBatchReportsPerRecordOutcome`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/usage_test.go#L159) |
+| 写入失败原样返回错误，存储层不吞错、不无限重试；账本写入失败不阻塞模型转发与策略发布。 | Missing：需装配层的异步写入故障注入证据。 |
 
 依据 D2、不变量 1、4、9。
 
@@ -21,9 +21,9 @@
 
 | 验证义务 | 证据 |
 |---|---|
-| 缺失、空串与纯空白的 `session_id`/`turn_id` 插件行被存储校验按字段拒绝；绕过存储校验直接写库时，数据库 `CHECK` 约束以同口径拒绝。 | Missing |
-| 对 ASCII 空白、U+0085、U+00A0、U+1680、U+2000–U+200A、U+2028、U+2029、U+202F、U+205F、U+3000 的每个码点，仅含该码点的标识在存储校验与数据库约束两层都被拒绝（数据库运行于 `LC_CTYPE=C` 也不放行）。 | Missing |
-| `(user_account, session_id, turn_id)` 部分唯一索引覆盖全部插件行。 | Missing |
+| 缺失、空串与纯空白的 `session_id`/`turn_id` 插件行被存储校验按字段拒绝；绕过存储校验直接写库时，数据库 `CHECK` 约束以同口径拒绝。 | Covered：[`TestPluginTurnIdentifiersAreRequired`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/usage_test.go#L424) |
+| 对 ASCII 空白、U+0085、U+00A0、U+1680、U+2000–U+200A、U+2028、U+2029、U+202F、U+205F、U+3000 的每个码点，仅含该码点的标识在存储校验与数据库约束两层都被拒绝（数据库运行于 `LC_CTYPE=C` 也不放行）。 | Covered：[`TestPluginTurnIdentifiersAreRequired`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/usage_test.go#L424) |
+| `(user_account, session_id, turn_id)` 部分唯一索引覆盖全部插件行。 | Covered：[`TestPluginTurnIsIdempotentAcrossKeys`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/usage_test.go#L89)、[`TestIdempotencyIsScopedToUserAccount`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/usage_test.go#L121) |
 
 依据 D2、不变量 2。
 
@@ -33,9 +33,10 @@
 
 | 验证义务 | 证据 |
 |---|---|
-| 五项分量非负且总和不超过 `BIGINT` 上界；`ttft_ms`/`duration_ms` 超出 `[0, 2147483647]`、`http_status` 超出 100–599（0 除外）、指纹不匹配 `^[0-9a-f]{8,64}$` 的记录在写库前被拒绝。 | Missing |
-| 任一条非法时整批零写入，错误只定位第一条非法记录的 `index/field/reason`；HTTP 层返回 `400` 而不是 `503`。数据库故障才映射为可重试的 `503`。 | Missing |
-| `usage_missing=true` 的记录五项分量必须为零，否则拒绝；`usage_missing` 与明确零 token 在库中可区分。 | Missing |
+| 五项分量非负且总和不超过 `BIGINT` 上界；`ttft_ms`/`duration_ms` 超出 `[0, 2147483647]`、`http_status` 超出 100–599（0 除外）、指纹不匹配 `^[0-9a-f]{8,64}$` 的记录在写库前被拒绝。 | Covered：[`TestBatchRejectsOutOfRangeValues`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/usage_test.go#L367)、[`TestUsageRecordValidation`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/usage_validate_test.go#L11) |
+| 任一条非法时整批零写入，错误只定位第一条非法记录的 `index/field/reason`；HTTP 层返回 `400` 而不是 `503`。数据库故障才映射为可重试的 `503`。 | Covered：[`TestTelemetryRejectsInvalidBatchesAgainstRealLedger`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_integration_test.go#L204)、[`TestUsageReportsFirstInvalidRecordOnly`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L590)、[`TestUsageReportsStoreFailureAsUnavailable`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L634) |
+| `usage_missing=true` 的记录五项分量必须为零，否则拒绝；`usage_missing` 与明确零 token 在库中可区分。 | Covered：[`TestMissingUsageIsDistinctFromZeroUsage`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/usage_test.go#L218)、[`TestUsageRecordValidation`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/usage_validate_test.go#L11) |
+| 报文协议错误优先于记录字段错误。批次按记录顺序返回首条非法记录，单条记录内先检查插件的来源和拨测权限，其次按报文键顺序取首个解码错误，最后按存储校验顺序取首个字段错误。 | Covered：[`TestTelemetryLocatesRecordDecodeErrors`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L403)、[`TestPluginPermissionPrecedesRecordErrors`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L514)、[`TestEventReportsEarlierValidationErrorBeforeDecodeError`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L666) |
 
 依据 D1、D3、不变量 3、6。
 
@@ -45,9 +46,9 @@
 
 | 验证义务 | 证据 |
 |---|---|
-| 私有计费只含 `source='gateway' AND provider_bucket='private' AND is_probe=FALSE`；公司计费只含 `source='plugin' AND provider_bucket='company'`；插件私有记录不进计费，只用于对账。口径由存储层固定，调用方不能自带口径。 | Missing |
-| 对账输入在分组前限定 `source IN ('gateway','plugin') AND is_probe=FALSE`：真实上报零 token 的工号两侧为零仍出现在差额表；区间内只有拨测记录的账号不出现。只出现在一侧的工号也返回，另一侧为零。 | Missing |
-| `identity_source` 非 `worker_id` 的行保留来源标记，汇总仍按 `user_account` 分组。 | Missing |
+| 私有计费只含 `source='gateway' AND provider_bucket='private' AND is_probe=FALSE`；公司计费只含 `source='plugin' AND provider_bucket='company'`；插件私有记录不进计费，只用于对账。口径由存储层固定，调用方不能自带口径。 | Covered：[`TestSummarySeparatesPrivateAndCompanyByUserAndDepartment`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/summary_test.go#L33)、[`TestProbeRecordsAreStoredButExcludedFromBilling`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/summary_test.go#L9) |
+| 对账输入在分组前限定 `source IN ('gateway','plugin') AND is_probe=FALSE`：真实上报零 token 的工号两侧为零仍出现在差额表；区间内只有拨测记录的账号不出现。只出现在一侧的工号也返回，另一侧为零。 | Covered：[`TestReconcilePrivateUsageShowsBothSources`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/summary_test.go#L91)、[`TestReconcileExcludesProbeOnlyAccounts`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/summary_test.go#L126) |
+| `identity_source` 非 `worker_id` 的行保留来源标记，汇总仍按 `user_account` 分组。 | Covered：[`TestIdempotencyIsScopedToUserAccount`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/usage_test.go#L121)、[`TestSummaryByUserAndDepartmentAndModel`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/summary_test.go#L148) |
 
 依据 D1、D4、不变量 5。
 
@@ -57,8 +58,8 @@
 
 | 验证义务 | 证据 |
 |---|---|
-| 汇总区间左闭右开 `[From, To)`，两端必填；按 `user_account`、`department` 分组输出五项分量、总量与记账条数，另按 `user_account × model_id`、`department × model_id` 输出分模型报表。 | Missing |
-| 五项分量、总量与 `TotalDiff` 用精确十进制类型承载，累加可超出 int64 上下界不截断；单一分组越界不让整次查询失败或丢掉其他正常分组。 | Missing |
+| 汇总区间左闭右开 `[From, To)`，两端必填；按 `user_account`、`department` 分组输出五项分量、总量与记账条数，另按 `user_account × model_id`、`department × model_id` 输出分模型报表。 | Covered：[`TestUsageReportsUseHalfOpenTimeRange`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/summary_test.go#L212)、[`TestUsageFilterValidation`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/summary_validate_test.go#L9)、[`TestSummaryByUserAndDepartmentAndModel`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/summary_test.go#L148) |
+| 五项分量、总量与 `TotalDiff` 用精确十进制类型承载，累加可超出 int64 上下界不截断；单一分组越界不让整次查询失败或丢掉其他正常分组。 | Covered：[`TestSummaryHandlesAggregateBeyondInt64`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/summary_overflow_test.go#L13)、[`TestReconcileHandlesTotalsBeyondInt64`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/summary_overflow_test.go#L65) |
 
 依据 D4、不变量 10。
 
@@ -68,10 +69,11 @@
 
 | 验证义务 | 证据 |
 |---|---|
-| `detail` 任何层级命中凭据字段名（大小写不敏感）即整条事件拒绝、零入库；请求头等结构化数据放进对象数组同样被拦截。 | Missing |
-| 显式 `detail: null`（含空白包裹）按 `detail` 字段返回 `400 invalid_record`、零入库；省略 `detail` 落库为 SQL NULL。 | Missing |
-| 事件幂等范围为 `(写入方身份, idempotency_key)`，写入方身份由服务端绑定；重复返回 duplicate 不报错，不同写入方的相同键互不冲突。 | Missing |
-| 服务端日志不记录 `detail` 原文，只记录 `event_kind`、幂等键与拒绝原因。自由文本（如 `detail.message`）的脱敏由事件产生方在上报前完成。 | Missing |
+| `detail` 任何层级命中凭据字段名（大小写不敏感）即整条事件拒绝、零入库；请求头等结构化数据放进对象数组同样被拦截。 | Covered：[`TestEventRejectsCredentialDetail`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/event_test.go#L98)、[`TestTelemetryRejectsInvalidBatchesAgainstRealLedger`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_integration_test.go#L204) |
+| 显式 `detail: null`（含空白包裹）按 `detail` 字段返回 `400 invalid_record`、零入库；省略 `detail` 落库为 SQL NULL。 | Covered：[`TestRecordEventBatchAndDetailNullHandling`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/event_test.go#L49)、[`TestTelemetryAgainstRealLedger`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_integration_test.go#L64) |
+| 事件幂等范围为 `(写入方身份, idempotency_key)`，写入方身份由服务端绑定；重复返回 duplicate 不报错，不同写入方的相同键互不冲突。 | Covered：[`TestRecordEventIsIdempotentPerWriter`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/event_test.go#L12)、[`TestPluginCallerIdentityIsServerBoundAndRestricted`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L243) |
+| 服务端日志不记录 `detail` 原文，只记录 `event_kind`、幂等键与拒绝原因。自由文本（如 `detail.message`）的脱敏由事件产生方在上报前完成。 | Partial：[`TestEventDecodeRejectionLogAgainstRealLedger`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_integration_test.go#L168)、[`TestEventRejectsBadBatchesUnknownFieldsAndDoesNotLogDetail`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L696)。上报前自由文本脱敏需插件侧证据。 |
+| 事件详情容器深度、数值字面量长度和指数取值受限，非法 UTF-8、NUL 与孤立代理项在写入前拒绝。 | Covered：[`TestNormalizeDetailRejectsInvalidJSONB`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/event_validate_test.go#L93)、[`TestNormalizeDetailAcceptsJSONBBoundaries`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/event_validate_test.go#L129) |
 
 依据 D5、D7、不变量 7。
 
@@ -81,10 +83,11 @@
 
 | 验证义务 | 证据 |
 |---|---|
-| 两个入口都接收 `records` 1–100 条；整批原子校验，任一条非法整批拒绝并按 D3 返回第一条非法记录的 `index/field/reason`；合法批次单事务幂等入库，返回 `accepted`/`duplicated` 计数。空批返回 `empty_batch`，超 100 条返回 `batch_too_large`。 | Missing |
-| 字段 `snake_case`，两个入口拒绝各自报文中的未知字段；用量记录可选 `total_tokens` 且必须等于五项分量之和，事件携带 `total_tokens` 或任一入口携带 `stop_reason` 按未知字段拒绝。 | Missing |
-| 1 MiB 上限内请求体必须是单个 JSON 对象：顶层非对象（`null`、数组、标量、空体）返回 `400 invalid_json`，尾随内容返回 `400`，都不触达写入层；超过 1 MiB 一律 `413`，不因报文形状改判 `400`。 | Missing |
-| 存储故障返回 `503 store_unavailable`，客户端重传不双记账。 | Missing |
+| 两个入口都接收 `records` 1–100 条；整批原子校验，任一条非法整批拒绝并按 D3 返回第一条非法记录的 `index/field/reason`；合法批次单事务幂等入库，返回 `accepted`/`duplicated` 计数。空批返回 `empty_batch`，超 100 条返回 `batch_too_large`。 | Covered：[`TestTelemetryAgainstRealLedger`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_integration_test.go#L64)、[`TestTelemetryRejectsInvalidBatchesAgainstRealLedger`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_integration_test.go#L204)、[`TestUsageRejectsOversizedBatch`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L549)、[`TestEventRejectsBadBatchesUnknownFieldsAndDoesNotLogDetail`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L696) |
+| 字段 `snake_case`，两个入口拒绝各自报文中的未知字段；用量记录可选 `total_tokens` 且必须等于五项分量之和，事件携带 `total_tokens` 或任一入口携带 `stop_reason` 按未知字段拒绝。 | Covered：[`TestUsageRejectsBadRequests`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L337)、[`TestEventRejectsBadBatchesUnknownFieldsAndDoesNotLogDetail`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L696)、[`TestUsageRecordValidation`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/store/usage_validate_test.go#L11) |
+| 1 MiB 上限内请求体必须是单个 JSON 对象：顶层非对象（`null`、数组、标量、空体）返回 `400 invalid_json`，尾随内容返回 `400`，都不触达写入层；通过调用方校验后，超过 1 MiB 返回 `413`，不因报文形状改判 `400`。 | Covered：[`TestRejectsNonObjectTopLevelJSON`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L764)、[`TestEventRejectsTrailingContent`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L807)、[`TestTelemetryRejectsInvalidObjectKeys`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L369)、[`TestRejectsOversizedBodyRegardlessOfShape`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L572)、[`TestTelemetryChecksCallerBeforeBodyLimit`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L196) |
+| 存储故障返回 `503 store_unavailable`，客户端重传不双记账。 | Covered：[`TestUsageReportsStoreFailureAsUnavailable`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L634)、[`TestEventRejectsBadBatchesUnknownFieldsAndDoesNotLogDetail`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L696)、[`TestTelemetryAgainstRealLedger`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_integration_test.go#L64) |
+| 请求体读取前先处理调用方校验。无认证身份时返回 `401 unauthorized`，认证上下文非法返回 `503 invalid_caller_context`，通过检查后才实行 1 MiB 请求体上限。内部调用方的部门属性不参与校验。 | Covered：[`TestTelemetryRejectsInvalidCallerContext`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L143)、[`TestTelemetryChecksCallerBeforeBodyLimit`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L196)、[`TestTelemetryAgainstRealLedger`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_integration_test.go#L64) |
 
 依据 D6、不变量 8。
 
@@ -110,8 +113,8 @@
 
 | 验证义务 | 证据 |
 |---|---|
-| 插件调用方的 `user_account`、`department` 由服务端按其已认证身份绑定；经授权的内部调用方（网关、拨测）写入其观测到的员工账号或拨测账号，去重范围跟随这个 `user_account`；客户端自报值不被信任。 | Missing |
-| 只有经授权的内部调用方可以写 `source='gateway'` 或设置 `is_probe`；插件调用方只能以 `source='plugin'` 上报，其他来源或拨测标记被装配层拒绝。 | Missing |
-| 鉴权落地前，遥测入口不对外开放。 | Missing |
+| 插件调用方的 `user_account`、`department` 由服务端按其已认证身份绑定；经授权的内部调用方（网关、拨测）写入其观测到的员工账号或拨测账号，去重范围跟随这个 `user_account`；客户端自报值不被信任。 | Partial：[`TestPluginCallerIdentityIsServerBoundAndRestricted`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L243)、[`TestTelemetryAgainstRealLedger`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_integration_test.go#L64)。仍需网关装配从可信入口验证证书、注入身份以及进程内两类写入的证据。 |
+| 只有经授权的内部调用方可以写 `source='gateway'` 或设置 `is_probe`；插件调用方只能以 `source='plugin'` 上报，其他来源或拨测标记被装配层拒绝。 | Partial：[`TestPluginCallerIdentityIsServerBoundAndRestricted`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L243)、[`TestPluginPermissionPrecedesRecordErrors`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L514)。仍需实际装配端点的来源边界证据。 |
+| 未启用或没有可信入口时，遥测入口不对外开放。 | Partial：[`TestUnauthenticatedRequestsAreRejected`](https://github.com/ora-space/dept-llm-gateway/blob/3eb93df4fc31acffa1ea2581a72f26ce8de72592/internal/telemetry/handler_test.go#L122)。处理器拒绝没有认证身份的请求，仍需实际装配默认禁用和入口证书验证的证据。 |
 
 依据 D7。
