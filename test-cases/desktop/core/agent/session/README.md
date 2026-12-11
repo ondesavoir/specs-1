@@ -7,6 +7,12 @@
 | --- | --- |
 | [identity-bindings-and-diagnostics.md](identity-bindings-and-diagnostics.md) | 切换与重复绑定、并发读取、历史降级、未创建状态、重试与循环归属、批量隔离、统一入口及暴露边界 |
 
+[长历史流式绑定投影决策](../../../../../decisions/desktop/core/agent/session/20261211-streaming-binding-history-projection.md)（`approved`，待 circus#1735 运行 2 实现）的验证义务：
+
+| 用例文件 | 风险面 |
+| --- | --- |
+| [streaming-binding-history-projection.md](streaming-binding-history-projection.md) | > 8 MiB 长历史流式绑定投影、`Update` 同 `seq` 兼容与绑定冲突失败关闭、三层资源上限与 1 GiB 诊断定位、进程内 `(path, len, mtime)` 缓存失效与回收 |
+
 [会话选项决策](../../../../../decisions/desktop/core/agent/session/20261125-session-options-single-source.md)（`implemented`，代表性证据固定于 desktop `d35f4d1a`）的验证义务：
 
 | 用例文件 | 风险面 |
