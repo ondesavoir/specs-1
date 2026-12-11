@@ -1,0 +1,122 @@
+---
+status: approved
+---
+
+# 绑定历史改为流式逐行投影，设单行缓冲、8 MiB 匹配上限与 1 GiB 异常保护上限
+
+会话域的绑定历史投影改为流式逐行读取：不再将每份完整对话历史 JSONL 的前 8 MiB 整块读入内存，而是逐行扫描并仅完整解析 `Meta`、`AgentSwitched`、`Gap`，跳过 `Update` 等对话正文行；以固定上限单行缓冲（1 MiB）、8 MiB 匹配绑定记录总量上限和 1 GiB 异常文件保护上限约束内存与扫描；对原生会话归属投影增加进程内 `(path, len, mtime)` 只读缓存；同 `seq` 冲突判定收敛到 `Meta`、`AgentSwitched`、`Gap`，不再把工具调用的合法同 `seq` `Update` 更新误判为 `Incomplete`。继续以既有 JSONL 与 `sessions` 当前行作为唯一事实来源，不新建绑定持久化账本，不做数据库迁移。
+
+本文依据 [circus#1906](https://github.com/ora-space/circus/issues/1906) owner 结论定稿为 `approved`，待在 `ora-space/desktop` 按 [circus#1735](https://github.com/ora-space/circus/issues/1735) 落地实现后同步为 `implemented`。
+
+- **涉及**：`ora-backend` 会话域绑定投影（`session/bindings.rs`）与原生会话归属消费（`native_session.rs`）、会话诊断公共契约（`ora-contracts`）、前端会话信息 / 诊断面板（`session-information.tsx`）。
+- **兼容边界**：不修改历史 JSONL 路径或格式，不新增数据库表或迁移，不改变公开 `Session` 载荷，不暴露宿主绝对路径或原始 JSONL 内容；既有历史文件零回填即生效。
+- **不涉及**：同 Agent `session/load` 失败后重建绑定（`commit_rebuilt_binding`）是否补写历史记录属于既有边界，另由 [circus#1907](https://github.com/ora-space/circus/issues/1907) 单独评估；不改变原生会话浏览器的 D1–D4、D6 及未登记 `agent_ref` 按 id 收窄规则。
+
+## 背景
+
+[会话身份、绑定历史与统一诊断根决策](0-session-identity-bindings-and-diagnostics.md) D3 规定每份历史最多读取 8 MiB 前缀，超出即返回 `Incomplete`；[原生会话浏览器根决策](../native-session/0-read-only-native-session-browser.md) D5 单向只读消费该投影，并在任意会话历史非 `Readable` 时对所有未匹配外部会话失败关闭（标 `origin: "unknown"` 并拒绝恢复命令）。
+
+实际使用中，单个长对话历史 JSONL 99% 以上为消息、思考与工具输出的 `Update` 记录，极易超过 8 MiB；只要本机任意一个可见 Ora 会话超限，就会导致整机所有外部原生会话的「复制继续会话命令」全部失效。此外，现有绑定投影把整份前缀中的每一行都反序列化并检查同 `seq` 冲突，而 `ora-history` 允许已落盘的工具调用再次更新时以同一 `seq` 追加新 `Update` 行（读端按最后一条覆盖），导致文件远小于 8 MiB 时也会因正常工具更新被误判为 `Incomplete` 并触发全机失效。同时，原生会话列表与恢复命令每次调用都无缓存重扫全库可见会话的历史文件，随会话数增长存在 I/O 放大。
+
+## 继承与修改
+
+| 前序决策 | 处理 | 当前规则 |
+| --- | --- | --- |
+| [会话身份、绑定历史与统一诊断](0-session-identity-bindings-and-diagnostics.md) D1、D2 | 继承，不变 | Ora 会话身份稳定、绑定段按 `seq` 有序保留、当前绑定以会话行为准、不完整时补未知时间的 `live` 段、并发切换至多重读一次 |
+| 同上 D3（批量、并发与暴露边界） | 继承，不变 | 诊断面板每批至多 32 个不同会话、批内串行；不返回原始 JSONL、宿主绝对路径、MCP 配置、密钥或任意工具输出 |
+| 同上 D3（每份历史读取至多 8 MiB 前缀） | **修改** | 改为本 ADR D1、D2：不再在 8 MiB 文件前缀处截断，改为流式逐行过滤，设 1 MiB 单行缓冲上限、8 MiB 匹配绑定记录总量上限与 1 GiB 异常文件保护上限 |
+| 同上 D3（损坏记录、Gap 与同 `seq` 冲突判定） | **修改** | 改为本 ADR D3：流式跳过 `Update` 等正文行的完整解析，同 `seq` 冲突仅针对 `Meta`、`AgentSwitched`、`Gap` 判定，`Update` 同 `seq` 按读取端规则保留末条、不判 `Incomplete` |
+| 同上 D4、D5 与「不新建绑定持久化账本」 | 继承，不变 | 统一诊断面板与工作流运行索引不变；继续以既有 JSONL 和 `sessions` 行为唯一事实来源，不建第二份绑定表 |
+| [原生会话浏览器根决策](../native-session/0-read-only-native-session-browser.md) D5（只读消费与 8 MiB 读取上限） | **修改** | 改为本 ADR D1、D2、D4：归属投影沿用会话域新的流式投影上限与进程内 `(path, len, mtime)` 只读缓存；单会话超过 8 MiB 对话正文不再触发全局失败关闭，仅在不可读、不完整或触发本 ADR 上限时失败关闭 |
+
+术语见[共享词汇表](../../../../../domain/glossary.md#agent-conversation)。
+
+## 决策
+
+### D1：流式逐行投影，只完整解析绑定与缺口记录
+
+1. 会话域读取绑定历史时，以流式逐行方式遍历 JSONL（复用单行缓冲），不得将整文件或 8 MiB 前缀一次性读入连续内存。
+2. 每行先做行边界与轻量顶层字段判定，仅对三类记录做完整反序列化与语义校验并保留在投影状态中：
+   - `Meta`：校验 `seq == 0`、未重复、`session_id` / `workspace_id` 与当前会话行一致、`schema_version` 受支持（不支持时返回 `Unsupported`）。
+   - `AgentSwitched`：按 `seq` 升序校验 `from` 与前一段一致，保留目标 `(agent_ref, agent_session_id, at)`。
+   - `Gap`：立即标记 `Incomplete`（表明写入链路曾出现已知丢失，不得宣称完整）。
+3. 其余非绑定正文记录（`Update`、`TurnEnded`、`PromptRetried`、`HandoffDelivered`）在确认行完整性与可识别的顶层 `type` 后直接跳过，不反序列化 `SessionUpdate` 正文，也不驻留内存。
+4. 投影继续严格只读，不修改或回写 JSONL，不写入 SQLite，不启动任何插件。
+
+为什么：绑定投影只需要 `Meta`、`AgentSwitched`（以及完整性信号 `Gap`），它们的单条体积仅数百字节，即使经历数百次切换也远低于 1 MiB；跳过占体积 99% 以上的 `Update` 正文即可在不新建第二份账本的前提下消除长对话造成的截断与内存开销。
+
+### D2：三层资源硬上限与 1 GiB 异常文件诊断定位
+
+取消「单文件 8 MiB 前缀截断」，改由三层独立硬上限同时约束内存与磁盘读取：
+
+| 维度 | 上限 | 触发后的系统行为 |
+| --- | --- | --- |
+| 单行缓冲 | **1 MiB**（固定可复用缓冲） | 超出 1 MiB 的行不扩容缓冲，以固定小块流式丢弃至行尾 `\n`（字节数计入总扫描上限）。仅当已缓冲的 1 MiB 前缀可明确判定顶层 `type` 为非绑定记录（`update` / `turnEnded` / `promptRetried` / `handoffDelivered`）且该行以 `\n` 结尾时跳过；若超长行属于 `meta` / `agentSwitched` / `gap`、无结尾 `\n` 或前缀无法确认记录类型，按 `Incomplete` 失败关闭 |
+| 匹配绑定记录总量 | **8 MiB**（累计保留的 `Meta`、`AgentSwitched`、`Gap` 原始行字节数） | 超过 8 MiB 时停止采用后续绑定记录，标记 `Incomplete`，保留已验证前缀与当前 `live` 段，归属投影失败关闭 |
+| 异常文件保护上限 | **1 GiB**（按文件元数据大小预检或累计扫描字节数） | 文件大小超过 1 GiB 时立即停止读取并按 `Incomplete` 失败关闭（保留已验证前缀与当前 `live` 段）；归属投影失败关闭 |
+
+**1 GiB 超限诊断定位（守住既有暴露边界）**：
+
+- 当某份历史因触发 1 GiB 异常保护上限而 `Incomplete` 时，诊断专用查询（`SessionBindings::Available`）在保持 `history: incomplete` 与已知 `live` 绑定的同时，附带结构化的超限诊断说明，指明**所属 Ora 会话 id**、**受控相对历史文件名**（`<shard1>/<shard2>/<session_id>.jsonl`，基于历史根派生，**不得返回宿主绝对路径或原始 JSONL 内容**）及触发的保护上限。
+- 诊断面板（`SessionInformation` / `BindingTimeline`）在存在该超限说明时，明确向用户写明是哪一个会话、哪一个历史文件超过了异常文件保护上限，避免用户无从定位原因。
+- 原生会话归属投影遇到触发 1 GiB 上限的会话时，按 D5 失败关闭，并在宿主告警日志中记录该 Ora 会话 id 与受控相对文件名（不记录原始对话内容、绝对路径或 provider session id）。
+
+为什么：只放开 8 MiB 而不设异常文件上限，遇到损坏膨胀的异常大文件会造成无界磁盘扫描；简单把截断上限提到 256 MiB 只是后移悬崖。三层上限分别守住单行内存、绑定集合内存与异常文件扫描时间，并让极罕见的 1 GiB 异常可被用户直接定位。
+
+### D3：行完整性与同 `seq` 冲突判定仅覆盖绑定与缺口记录
+
+1. **行完整性保留**：文件为空（无 `Meta`）、尾部存在未以 `\n` 结尾的半行、或出现无法识别为合法 `HistoryRecord` 顶层类型（非已知 `type` 或损坏 JSON 头部）的完整行时，仍标记 `Incomplete`，不得静默跳过后宣称 `Readable`。
+2. **`Update` 正文跳过完整解析与同 `seq` 覆盖兼容**：
+   - 非绑定行（`Update`、`TurnEnded`、`PromptRetried`、`HandoffDelivered`）在确认行以 `\n` 结尾且顶层结构表明其为上述已知非绑定类型后即跳过，不对其内部消息/工具载荷做完整反序列化。
+   - `ora-history` 允许已落盘的工具调用再次更新时以同一 `seq` 追加新的 `Update` 行，读端按最后一条覆盖；绑定投影不再把 `Update` 之间的同 `seq` 视为冲突。
+3. **绑定与缺口记录的同 `seq` 冲突仍失败关闭**：
+   - 同 `seq` 冲突检测仅针对 `Meta`、`AgentSwitched`、`Gap` 三类记录判定：若同一 `seq` 出现两条内容不同的绑定/缺口记录（或与已记录的绑定/缺口记录矛盾），标记该 `seq` 冲突并置 `Incomplete`，后续依赖它的切换链不再标为已验证。
+
+为什么：诊断面板与归属投影共享同一份 `bindings` 投影实现。若继续把 `Update` 的同 `seq` 更新判作冲突，正常工具调用就会导致健康会话持续处于 `Incomplete`，使放开 8 MiB 截断失去意义；收敛冲突判定到三类绑定/缺口记录后，既与 `ora-history` 写入契约一致，也保持对绑定篡改、重复冲突与损坏行的失败关闭保证。
+
+### D4：归属投影的进程内 `(path, len, mtime)` 只读缓存
+
+1. 原生会话归属投影（`owned_agent_session_ids`）在遍历全部可见 Ora 会话时，按 `(path, len, mtime)` 在进程内缓存每份历史文件的投影结果（`BindingHistoryState` 与提取出的 `(agent_ref, agent_session_id)` 对）。
+2. **命中与失效规则**：
+   - 每次投影前先对目标路径执行一次 `metadata` 查询：仅当文件可读且 `(path, len, mtime)` 与缓存完全一致时复用缓存，跳过文件读取与扫描。
+   - `ora-history` 为只追加写（`append(true)`），任意新记录落盘都会严格增大 `len`；文件长度或修改时间变化时立即重扫并刷新缓存项。
+   - 文件缺失、权限拒读或 `metadata` 失败时，**不得**回退使用旧缓存，必须直接反映当前不可用状态（`Unavailable`）并使投影失败关闭，同时清除该路径的旧缓存项。
+3. **边界与清理**：
+   - 缓存严格限于进程内内存，不落盘、不写入外部存储目录或会话数据库。
+   - 每次全量归属投影结束后，清理已不在 `repository.list_sessions()` 结果中的旧缓存项，防止已删除会话长期占内存。
+   - 会话诊断面板的单会话一致读取（`read_consistent`）保持其现有的前后行核对语义；若复用同一投影缓存，必须仍以 `metadata` 核验 `(len, mtime)` 且不破坏前/后行一致性重试。
+
+为什么：原生会话的列表查询与每次点击恢复命令都会触发全库可见会话的归属核验；对历史文件加进程内 `(path, len, mtime)` 缓存后，未变更的长会话历史从顺序扫盘降为一次 `stat`，同时由于历史只追加写，新增切换记录会立即使 `len` 变化并触发重扫。
+
+## 不变量
+
+1. 单个可见 Ora 会话的历史文件即使包含超过 8 MiB 的对话正文（含超过 1 MiB 的单条 `Update` 记录），只要其绑定与缺口记录完整且未超过三层上限，归属投影与诊断查询均返回 `Readable`，且不阻塞无关外部原生会话的恢复命令。
+2. 绑定历史投影的内存占用严格受 1 MiB 单行缓冲上限与 8 MiB 匹配绑定记录总量上限约束，不因整文件体积大而进行整文件大块分配。
+3. 文件大小超过 1 GiB、匹配绑定记录超过 8 MiB、超长行无法证明为已知非绑定记录、出现未换行尾行、`Gap`、缺失/矛盾 `Meta` 或绑定/缺口记录同 `seq` 冲突时，一律按 `Incomplete` 失败关闭，原生会话恢复命令一律拒绝。
+4. 触发 1 GiB 异常保护上限时，诊断查询与诊断面板显式标明受影响的 Ora 会话 id 与受控相对历史文件名（`<shard1>/<shard2>/<session_id>.jsonl`），且不泄露宿主绝对路径、原始 JSONL 或敏感内容。
+5. 包含正常工具调用同 `seq` `Update` 更新的合法历史文件，绑定投影判定为 `Readable`，不触发冲突降级。
+6. 进程内 `(path, len, mtime)` 缓存严格只读、不落盘；文件追加写入后必触发重扫，文件缺失或不可读时绝不返回缓存的 `Readable`；已删除会话的缓存项会被回收。
+7. 既有 JSONL 与 `sessions` 行仍是唯一事实来源，不新增绑定持久化表、不迁移数据库、不改写旧 JSONL。
+
+## 为什么不是这些替代方案
+
+| 方案 | 优势与否决理由 |
+| --- | --- |
+| 在 SQLite 新增绑定索引表 `session_bindings` 并同事务登记 | 归属查询 O(表行数) 零扫盘，且能顺手覆盖同 Agent 重建绑定；但直接推翻会话根 ADR「不新建第二份绑定持久化账本」的既有决策，改动横跨 `db`/`application`/`backend`/`agent-runtime` 且须处理升级前旧会话的历史回填与双账本一致性，代价与本问题不相称 |
+| 仅将单文件读取上限从 8 MiB 提高到 256 MiB（方案 A2） | 改动最小；但只是把全局失效悬崖后移到 256 MiB，悬崖本身未消除，且每次读取仍需大块扫描与分配 |
+| 按单个超限 Ora 会话或按 harness 隔离失败关闭 | 试图缩小影响面；但逻辑不成立——8 MiB 截断后既未知旧 `agent_session_id`、也未知是否跨 harness 切换过，无法证明任意未匹配外部会话不属于该超限 Ora 会话，强行收窄只能退化为启发式并违反原生会话 ADR D5 |
+| 维持 8 MiB 截断现状，仅在界面提示用户清理超限会话 | 零后端契约变化；但长编程会话极易超过 8 MiB，迫使用户删除仍在使用的 Ora 会话才能恢复原生浏览器的复制命令，无法满足业务目标 |
+
+## 风险和未解决的问题
+
+1. **同 Agent 重建不写历史记录**：`commit_rebuilt_binding`（`session/load` 失败后同 Agent 重建）目前仅更新 `sessions` 当前行、不写 `AgentSwitched`，本 ADR 不改变该写入边界，由 [circus#1907](https://github.com/ora-space/circus/issues/1907) 单独评估。
+2. **外部原地等长篡改与缓存**：进程内缓存依赖 `(path, len, mtime)`；Ora 自身只追加写不会出现等长原地修改，但若外部工具在文件系统时间戳同一精度刻度内对历史文件做等长原地覆写，缓存可能短暂未察觉，直至长度或 `mtime` 变化或进程重启。这是进程内只读缓存与全量哈希重读之间的有意取舍。
+3. **首次冷启动大文件扫描**：新启动进程首次查询原生会话时，对每份未命中缓存的历史文件仍需顺序流式扫描一次（受 1 GiB 单文件保护上限约束）；后续未变更会话直接命中内存缓存。
+
+## 落地顺序
+
+本 ADR 对应 [circus#1735](https://github.com/ora-space/circus/issues/1735) 的三个运行，核心验证义务见[长历史流式绑定投影核心用例](../../../../../test-cases/desktop/core/agent/session/streaming-binding-history-projection.md)：
+
+1. **运行 1（ADR 与核心用例）**：本 ADR 经评审合并为 `approved`，同时在 `session/` 与 `native-session/` 两份根 ADR 标题下补充 `> 历史决策：` 指针，并登记新增核心用例（初始证据状态为 `Missing`）。
+2. **运行 2（Desktop 实现）**：在 `ora-space/desktop` 实现流式逐行投影、三层硬上限、1 GiB 超限结构化诊断字段与前端提示、`Update` 同 `seq` 兼容及进程内 `(path, len, mtime)` 只读缓存，并补齐对应单测、集成测试与前端测试。
+3. **运行 3（Specs 落地）**：产品 PR 合并后，将本 ADR 转为 `implemented`，回填 `streaming-binding-history-projection.md` 的直接测试证据，并同步更新 `identity-bindings-and-diagnostics.md` 与 `native-session/read-only-native-session-browser.md` 中对 8 MiB 截断与测试证据的表述。
