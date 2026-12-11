@@ -1,12 +1,12 @@
 ---
-status: approved
+status: implemented
 ---
 
 # 私有模型网关透明转发请求，由服务端 SLA 状态机发布路由策略
 
 独立网关转发私有模型流量，使用请求自身携带的凭据，把主动拨测和有效请求的观测汇入 SLA 状态机。客户端根据网关发布的策略选择后续请求的模型；使用备用模型时，客户端直接调用其服务。
 
-本根 ADR 为 `approved`。v1 的转发承诺覆盖 Chat Completions 流式请求，SLA 规则由独立网关执行，客户端消费同源策略。部署配置注入上游地址和凭据。账本与遥测契约由 `decisions/dept-llm-gateway/billing/` 下的根 ADR 定义。客户端内部模型切换、告警接入和多实例一致性由相应设计承接。该服务独立于 [Ora Cloud 模型代理](../../cloud/model-proxy/0-in-process-model-proxy-with-deployment-connections.md)，无需迁移 Cloud 的连接、凭据和用量记录。
+本根 ADR 为 `implemented`。v1 的转发承诺覆盖 Chat Completions 流式请求，SLA 规则由独立网关执行，客户端消费同源策略。部署配置注入上游地址和凭据。账本与遥测契约由 `decisions/dept-llm-gateway/billing/` 下的根 ADR 定义。客户端内部模型切换、告警接入和多实例一致性由相应设计承接。该服务独立于 [Ora Cloud 模型代理](../../cloud/model-proxy/0-in-process-model-proxy-with-deployment-connections.md)，无需迁移 Cloud 的连接、凭据和用量记录。
 
 ## D1 请求凭据隔离，流式响应即时转发
 
