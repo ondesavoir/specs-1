@@ -11,7 +11,7 @@
 
 | 用例文件 | 风险面 |
 | --- | --- |
-| [streaming-binding-history-projection.md](streaming-binding-history-projection.md) | > 8 MiB 长历史流式绑定投影、`Update` 同 `seq` 兼容与绑定冲突失败关闭、三层资源上限与 1 GiB 诊断定位、进程内 `(path, len, mtime)` 缓存失效与回收 |
+| [streaming-binding-history-projection.md](streaming-binding-history-projection.md) | > 8 MiB 长历史流式绑定投影与读取缓冲高水位、`Update` 同 `seq` 兼容与绑定冲突失败关闭、三层资源上限与扫描期 1 GiB 字节预算及诊断定位、进程内 `(path, len, mtime)` 缓存命中可读性核验、失效与回收 |
 
 [会话选项决策](../../../../../decisions/desktop/core/agent/session/20261125-session-options-single-source.md)（`implemented`，代表性证据固定于 desktop `d35f4d1a`）的验证义务：
 
