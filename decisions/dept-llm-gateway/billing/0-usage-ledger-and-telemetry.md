@@ -25,6 +25,8 @@ status: approved
 | 凭据 | 只存 `credential_fingerprint`（不可逆短指纹，D5），任何接口不接收 `Authorization` 原值 |
 | 时间 | `occurred_at` 必填；`recorded_at` 由数据库生成 |
 
+网关与拨测的上游 `prompt_tokens` 包含缓存命中时，账本 `input_tokens` 取 `max(0, prompt_tokens - cached_read_tokens)`，缓存命中只计入 `cached_read_tokens`。
+
 计费口径固定为：
 
 - 私有模型：`source='gateway' AND provider_bucket='private' AND is_probe=FALSE`。
