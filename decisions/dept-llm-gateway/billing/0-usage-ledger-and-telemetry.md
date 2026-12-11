@@ -1,12 +1,12 @@
 ---
-status: approved
+status: implemented
 ---
 
 # 权威 Token 账本双源幂等记账，遥测接收整批原子校验
 
 部门服务端以 PostgreSQL 为权威 Token 账本：网关按单次请求记私有模型用量，插件按会话轮次差分记公司模型用量，两个来源互不覆盖；写入在记账行的 `user_account` 范围内按幂等键与插件轮次双重幂等，重传绝不重复记账；计费汇总与私有双源对账由存储层提供；两个遥测 HTTP 入口都接收批量报文（用量与审计事件），整批原子校验、非法整批拒绝。
 
-本根 ADR 覆盖账本存储、遥测接收与服务端装配。路由与 SLA 由[路由根 ADR](../routing/0-streaming-proxy-and-sla-routing.md) 承担，账本写入遵循其中的时序要求，模型转发与策略发布可继续进行。鉴权、身份绑定与调用方允许的来源遵循 D7。`company_billing_api` 与 `sso` 为未来接入预留。
+本根 ADR 为 `implemented`，覆盖账本存储、遥测接收与服务端装配。路由与 SLA 由[路由根 ADR](../routing/0-streaming-proxy-and-sla-routing.md) 承担，账本写入遵循其中的时序要求，模型转发与策略发布可继续进行。鉴权、身份绑定与调用方允许的来源遵循 D7。`company_billing_api` 与 `sso` 为未来接入预留。
 
 网关、熔断状态机与主动拨测通过进程内接口写账与记录事件。插件通过 `/v1/telemetry/*` 上传用量与审计。
 
