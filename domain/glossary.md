@@ -75,6 +75,22 @@ _Avoid_: 与 Plugin Manifest、Release Manifest（插件的清单）混用
 安装数据（现为 `FIRST_INSTALL_SQL`，公开包为空）；只在本地交付，不上传 GitHub Release。“黄区”只指这类安装包的交付环境，
 不表示该环境能否访问某个公网地址。
 
+## Desktop Notification
+
+### Attention Fact（需要用户处理事实）
+
+后端在应用事件流上以 `AttentionRequired` 发布的一条事实：普通聊天会话的一个回合结算，工作流交互式节点停靠等待参与，工作流自动 Agent 节点因任务未达标阻塞停靠，或工作流运行
+由本次转换进入成功或失败。它只带去重 `key`、目标身份和类别，运行失败且可归因时附带出错的节点执行，不带名称、会话内容或失败消息；是否提醒、以什么形态提醒由前端决定（见
+[桌面通知根决策](../decisions/desktop/notification/0-attention-facts-and-click-to-navigate-toasts.md)和
+[工作流运行结束提醒](../decisions/desktop/notification/20261214-workflow-run-end-attention.md)）。定时任务的通知事实不是 Attention Fact。
+
+_Avoid_: 把它当作会话或节点状态的事实源
+
+### Pending Entry（待补入口）
+
+主窗口失焦时发出系统通知的同时，前端排入的一条可导航应用内入口，主窗口重新获得焦点时补成应用内 toast。队列有界：同一目标的新
+入口替换旧入口，溢出时淘汰最旧的一条。它是系统通知点击带不回导航时的兜底，聊天、工作流和定时任务共用。
+
 ## Agent Conversation
 
 `Ora Session`（Ora 会话）是 Workspace 中一条对话的稳定身份，切换 Agent 不改变该身份与历史归属。
@@ -417,8 +433,14 @@ occurrence 至多接纳一个 Scheduled Run；重启、重复评估与迟到重�
 
 一次定时运行独立于执行层状态、由执行 Agent 在收尾时通过文档化哨兵表达的机器可读业务结论
 （`pass / warn / fail / blocked / idle / range_unresolved`）。它不与 `status` / `failure_reason` 互推，
-`status = succeeded` 且 `verdict = fail` 可合法并存；无结论即「未报告」。
-_Avoid_: execution status, failure reason
+`status = succeeded` 且 `verdict = fail` 可合法并存；无结论即「未报告」。与工作流节点阻塞门禁使用的
+`Task Verdict` 不同，定时运行业务结论不阻塞工作流下游，也不经宿主 MCP 工具提交。
+_Avoid_: execution status, failure reason, Task Verdict
+
+### Task Verdict（节点任务判定）
+
+工作流中开启 `failureBlock` 的自动 Agent 节点在回合内通过宿主 MCP 工具（`ora_report_task_verdict`）提交的结构化业务达标判定（`passed` / `failed` / 缺失时记为 `missing`），附带失败原因与未满足条件列表。它由工作流引擎在结算时消费，决定节点正常推进或进入 `Pending` 阻塞态等待人工重试/放行；不同于 `Scheduled Run Verdict`（后者用于定时运行收尾哨兵，不驱动工作流阻塞）。
+_Avoid_: Scheduled Run Verdict, execution status, failure reason
 
 ### Scheduled Run Artifact（定时运行产物）
 

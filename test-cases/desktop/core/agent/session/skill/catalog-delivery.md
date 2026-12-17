@@ -2,7 +2,9 @@
 
 决策依据：[Skill 按存储路径以会话清单交给 Agent](../../../../../../decisions/desktop/core/agent/session/skill/0-skill-catalog-from-storage-paths.md)
 （`implemented`），代表性证据固定于 [desktop#827](https://github.com/ora-space/desktop/pull/827) 合并提交
-[`9f3ed63f`](https://github.com/ora-space/desktop/commit/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf)。
+[`9f3ed63f`](https://github.com/ora-space/desktop/commit/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf)；包目录本身不可读一行另固定于
+[desktop#932](https://github.com/ora-space/desktop/pull/932) 的 head 提交
+[`7627b2d2`](https://github.com/ora-space/desktop/commit/7627b2d203f33caedc2513869e8d4cf1d360a15f)。
 
 ## First Prompt Must Carry The Full Catalog Of Available Skills
 
@@ -51,12 +53,13 @@ Agent 会不知道这个 Skill 存在，或按失效、相对于 `cwd` 的路径
 | 含空格或非 ASCII 字符的路径原样呈现 | [`full_catalog_sorts_deterministically_keeps_duplicate_names_and_preserves_native_paths`](https://github.com/ora-space/desktop/blob/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf/crates/agent-runtime/src/skill_catalog/tests.rs#L38) | `Covered` |
 | 清单为空时不带块（发送成功后已告知集合初始化为空） | [`empty_catalog_emits_no_block_and_no_meta`](https://github.com/ora-space/desktop/blob/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf/crates/agent-runtime/src/skill_catalog/tests.rs#L77)、[`empty_first_turn_emits_delta_on_first_install_and_compaction_resets_to_full_catalog`](https://github.com/ora-space/desktop/blob/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf/crates/agent-runtime/src/skill_catalog_runtime_tests.rs#L1316) | `Covered` |
 | 交互式聊天与工作流节点会话的首条 prompt 都带清单 | 交互式桌面 E2E 见 [`skill_catalog.rs`](https://github.com/ora-space/desktop/blob/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf/e2e/tests/desktop/core/session/tests/skill_catalog.rs#L82)，工作流节点会话见 runtime [`skill_catalog_delivery_deltas_resets_capabilities_and_history_across_live_sessions`](https://github.com/ora-space/desktop/blob/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf/crates/agent-runtime/src/skill_catalog_runtime_tests.rs#L1309)（`start_workflow_node_session`）；工作流桌面端 `workflow_scenarios.rs` 只直接断言 `<required_skills>` | `Partial` |
-| 整份清单读取失败跳过本轮且不提交基线；单条目 `SKILL.md` 不可读标为未知且不误发移除 | [DB 读取失败传播](https://github.com/ora-space/desktop/blob/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf/crates/backend/src/skill_catalog/tests.rs#L151)、[单条目不可读标未知](https://github.com/ora-space/desktop/blob/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf/crates/backend/src/skill_catalog/tests.rs#L179)、[未知路径增量保护](https://github.com/ora-space/desktop/blob/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf/crates/agent-runtime/src/skill_catalog/tests.rs#L185)、[runtime 读取失败保持基线](https://github.com/ora-space/desktop/blob/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf/crates/agent-runtime/src/skill_catalog_runtime_tests.rs#L1326)（包目录本身不可读的缺口由 `ora-space/circus#1533` 跟进） | `Partial` |
+| 整份清单读取失败跳过本轮且不提交基线；单条目 `SKILL.md` 不可读标为未知且不误发移除 | [DB 读取失败传播](https://github.com/ora-space/desktop/blob/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf/crates/backend/src/skill_catalog/tests.rs#L151)、[单条目不可读标未知](https://github.com/ora-space/desktop/blob/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf/crates/backend/src/skill_catalog/tests.rs#L179)、[未知路径增量保护](https://github.com/ora-space/desktop/blob/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf/crates/agent-runtime/src/skill_catalog/tests.rs#L185)、[runtime 读取失败保持基线](https://github.com/ora-space/desktop/blob/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf/crates/agent-runtime/src/skill_catalog_runtime_tests.rs#L1326)、[包目录本身不可读标未知](https://github.com/ora-space/desktop/blob/7627b2d203f33caedc2513869e8d4cf1d360a15f/crates/backend/src/skill_catalog/tests.rs#L281)（desktop#932，head 提交 [`7627b2d2`](https://github.com/ora-space/desktop/commit/7627b2d203f33caedc2513869e8d4cf1d360a15f)；其余验证义务见 [Skill 包不可读时的可用性](../../../../plugin/category/skill/unknown-availability-for-unreadable-packages.md)） | `Covered` |
 
 ### 决策依据
 
 - Skill 会话清单决策 D2、D3、D4：存储位置即交付位置，首条用户 prompt 携带全量清单，以及读取失败保护。
 - 不变量 2、3。
+- 包目录本身不可读的细粒度区分由 [Skill 包读不了时可用性为 Unknown](../../../../../../decisions/desktop/plugin/category/skill/20261211-unknown-availability-for-unreadable-packages.md) 决定。
 
 ## Later Prompts Must Carry Only Path Deltas
 
@@ -219,23 +222,24 @@ Agent CLI 只在 prompt 以斜杠命令开头时才把它当作命令。清单�
 ### 必须成立
 
 - 整个过程中 Workspace 与 worktree 的文件集合不因 Skill 而变化。
-- 发送 prompt 不读取任何 Skill 状态，不等待；前端没有 Skill 同步门禁、冲突横幅或恢复入口。
+- 发送 prompt 不读取任何 Skill 就绪状态，不等待 Skill 同步；前端没有 Skill 同步门禁、冲突横幅或恢复入口。带有选中 Skill 的
+  消息在发送前校验选中项，由[聊天中选中的 Skill 交给 Agent](chat-selected-skill.md#an-unusable-pick-must-refuse-the-whole-message)承接。
 - Skill 变化不占用 Agent Session Barrier，不重启 Agent，不 reload 任何会话，也不打断进行中的 turn。
 
 ### 禁止结果
 
 - 在 Workspace 中创建、复制、链接或修改 Skill 目录、`.ora-managed.json` 或 Git exclude。
-- 因 Skill 状态阻止或延迟发送。
+- 等待 Skill 同步或就绪而阻止、延迟发送；因消息没有选中的 Skill 的状态拒绝发送。
 
 ### 验证义务与证据
 
 | 验证义务 | 代表性证据测试 | 状态 |
 | --- | --- | --- |
 | Skill 与插件生命周期全过程中 Workspace 文件集合不变 | [`desktop_session_delivers_storage_path_catalog_deltas_and_leaves_workspace_untouched`](https://github.com/ora-space/desktop/blob/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf/e2e/tests/desktop/core/session/tests/skill_catalog.rs#L82) 覆盖预装插件配合本地 Skill 新建与删除，[`freezes_catalog_bindings_for_local_and_plugin_skills_without_writing_workspace`](https://github.com/ora-space/desktop/blob/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf/crates/backend/src/workflow/run/prerequisites/tests.rs#L74) 覆盖工作流预检不写 workspace；尚未覆盖会话中途改名、改内容及会话中途安装 / 升级 / 卸载插件 | `Partial` |
-| 发送不等待 Skill 状态，前端不再有 Skill 门禁 | 后端与桌面端直接发送且无门禁阻塞见 [`desktop_session_delivers_storage_path_catalog_deltas_and_leaves_workspace_untouched`](https://github.com/ora-space/desktop/blob/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf/e2e/tests/desktop/core/session/tests/skill_catalog.rs#L82)；前端 composer 未保留专门的 Effect 门禁负向断言 | `Partial` |
+| 发送不等待 Skill 同步或就绪，前端不再有 Skill 同步门禁 | 后端与桌面端直接发送且无门禁阻塞见 [`desktop_session_delivers_storage_path_catalog_deltas_and_leaves_workspace_untouched`](https://github.com/ora-space/desktop/blob/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf/e2e/tests/desktop/core/session/tests/skill_catalog.rs#L82)；前端 composer 未保留专门的 Effect 门禁负向断言 | `Partial` |
 | Skill 变化不占用 barrier、不重启 Agent、不 reload 会话 | [`skill_catalog_delivery_deltas_resets_capabilities_and_history_across_live_sessions`](https://github.com/ora-space/desktop/blob/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf/crates/agent-runtime/src/skill_catalog_runtime_tests.rs#L1309)、[`desktop_session_delivers_storage_path_catalog_deltas_and_leaves_workspace_untouched`](https://github.com/ora-space/desktop/blob/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf/e2e/tests/desktop/core/session/tests/skill_catalog.rs#L82)、[`mcp_refresh_holds_one_agent_session_barrier_per_agent`](https://github.com/ora-space/desktop/blob/9f3ed63fa3f36701d4d2f8ca25414ea018d779cf/crates/agent-runtime/src/session_setup/barrier.rs#L102)；barrier 侧义务也登记在 [MCP Refresh Must Hold One Agent Session Barrier Per Agent](../mcp/acp-session-setup-delivery.md#mcp-refresh-must-hold-one-agent-session-barrier-per-agent) | `Covered` |
 
 ### 决策依据
 
 - Skill 会话清单决策 D1、D2、D7。
-- 不变量 1、7。
+- 不变量 1、7；其中选中项的发送前校验由[聊天中选中的 Skill 按 Catalog ID 交给 Agent](../../../../../../decisions/desktop/core/agent/session/skill/20261216-chat-selected-skill.md)修改。

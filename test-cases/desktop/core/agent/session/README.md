@@ -7,11 +7,17 @@
 | --- | --- |
 | [identity-bindings-and-diagnostics.md](identity-bindings-and-diagnostics.md) | 切换与重复绑定、并发读取、历史降级、未创建状态、重试与循环归属、批量隔离、统一入口及暴露边界 |
 
-[长历史流式绑定投影决策](../../../../../decisions/desktop/core/agent/session/20261211-streaming-binding-history-projection.md)（`approved`，待 circus#1735 运行 2 实现）的验证义务：
+[长历史流式绑定投影决策](../../../../../decisions/desktop/core/agent/session/20261211-streaming-binding-history-projection.md)（`implemented`，代表性证据固定于 desktop `b00c8d79d8a77cd6941f4f748572e9a92f150f11`，对应 [desktop#930](https://github.com/ora-space/desktop/pull/930)）的验证义务：
 
 | 用例文件 | 风险面 |
 | --- | --- |
-| [streaming-binding-history-projection.md](streaming-binding-history-projection.md) | > 8 MiB 长历史流式绑定投影与读取缓冲高水位、`Update` 同 `seq` 兼容与绑定冲突失败关闭、三层资源上限与扫描期 1 GiB 字节预算及诊断定位、进程内 `(path, len, mtime)` 缓存命中可读性核验、失效与回收 |
+| [streaming-binding-history-projection.md](streaming-binding-history-projection.md) | > 8 MiB 长历史流式绑定投影与读取缓冲高水位、`Update` 同 `seq` 兼容与绑定及跨类型同 `seq` 冲突失败关闭、三层资源上限与扫描期 1 GiB 字节预算及诊断定位、超长行常量内存与线性时间语法校验、进程内 `(path, len, mtime)` 缓存命中可读性核验、失效与回收 |
+
+[同 Agent 重建绑定历史决策](../../../../../decisions/desktop/core/agent/session/20261211-record-rebuilt-binding-in-history.md)（`implemented`，代表性证据固定于 desktop 合并提交 `c050fb4773ee19f98b99e640b2ae912201518d94`，对应 [desktop#931](https://github.com/ora-space/desktop/pull/931)）的验证义务：
+
+| 用例文件 | 风险面 |
+| --- | --- |
+| [rebuilt-binding-history.md](rebuilt-binding-history.md) | 单次/连续同 Agent 重建与重建后跨 Agent 切换的诊断段与原生会话归属（保留 D5 前提与优先级）、空历史重建仍结算交接并提交绑定、重建历史读取失败不结算不提交、`update_session_binding` 失败保护、跨 Agent 切换后重启再重建单条 `HandoffDelivered` 结算、两行间崩溃安全重交、`render_handoff` 回合内注释与转写前言（含首次重建不归给接收方与 D1.3 `Recorded` 路径保留跨 Agent 前言）、升级前未记录重建兼容 |
 
 [会话选项决策](../../../../../decisions/desktop/core/agent/session/20261125-session-options-single-source.md)（`implemented`，代表性证据固定于 desktop `d35f4d1a`）的验证义务：
 
@@ -30,4 +36,5 @@
 | [skill/catalog-delivery.md](skill/catalog-delivery.md) | 首条全量、读取失败保护、路径增量、记录丢失后重发、清单块位置、Workspace 不写入与发送不等待 |
 | [skill/session-setup-and-hosts.md](skill/session-setup-and-hosts.md) | 可读根的能力协商、Node host 为空、旧 `effectResources` 兼容 |
 | [skill/workflow-skill-resolution.md](skill/workflow-skill-resolution.md) | 工作流只冻结 skill ID 与调用名、同名裸名 `workflow_skill_ambiguous` 拒绝、派发时精确 ID 解析、缺失时的 Skill 依赖错误 |
+| [skill/chat-selected-skill.md](skill/chat-selected-skill.md) | 聊天中选中的 Skill 按 Catalog ID 解析、带序号标记与路径对应、历史保留原文、不可用时拒绝整条消息并保留草稿 |
 | [skill/legacy-effect-cleanup.md](skill/legacy-effect-cleanup.md) | 升级时只删除与账本完全匹配的旧受管目录、pre-0025 原子备份与不可逆降级拒绝 |
