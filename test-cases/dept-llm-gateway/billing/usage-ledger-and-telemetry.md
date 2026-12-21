@@ -74,7 +74,7 @@
 
 | 验证义务 | 证据 |
 |---|---|
-| 配置或挂载标记缺失、卷被占用、数据库不可连接或迁移失败时拒绝启动。不得自动创建缺失的卷父目录。 | Partial · [配置及可信入口](https://github.com/ora-space/dept-llm-gateway/blob/e0aa52e9aaad72294785dee0a90771d2bdfea7aa/cmd/gateway/run_test.go#L74)、[卷标记和缺失父目录](https://github.com/ora-space/dept-llm-gateway/blob/e0aa52e9aaad72294785dee0a90771d2bdfea7aa/cmd/gateway/spool_recovery_test.go#L288)、[同卷互斥](https://github.com/ora-space/dept-llm-gateway/blob/e0aa52e9aaad72294785dee0a90771d2bdfea7aa/cmd/gateway/spool_test.go#L24)。缺数据库不可达和迁移失败时整个网关拒绝启动的直接断言。 |
+| 配置或挂载标记缺失、卷被占用时拒绝启动。不得自动创建缺失的卷父目录。 | Partial · [配置及可信入口](https://github.com/ora-space/dept-llm-gateway/blob/e0aa52e9aaad72294785dee0a90771d2bdfea7aa/cmd/gateway/run_test.go#L74)、[卷标记和缺失父目录](https://github.com/ora-space/dept-llm-gateway/blob/e0aa52e9aaad72294785dee0a90771d2bdfea7aa/cmd/gateway/spool_recovery_test.go#L288)、[同卷互斥](https://github.com/ora-space/dept-llm-gateway/blob/e0aa52e9aaad72294785dee0a90771d2bdfea7aa/cmd/gateway/spool_test.go#L24)。缺卷被占用时整个网关退出的直接断言。数据库初始化见下方冷启动用例。 |
 | 只回放本实例卷。清除全零预留且不计入积压。有效积压等于容量可启动，超过容量明确失败并保留原件，不得挂死。 | Partial · [全零清理、满额回放与损坏隔离](https://github.com/ora-space/dept-llm-gateway/blob/e0aa52e9aaad72294785dee0a90771d2bdfea7aa/cmd/gateway/spool_recovery_test.go#L33)、[超额启动失败并保留积压](https://github.com/ora-space/dept-llm-gateway/blob/e0aa52e9aaad72294785dee0a90771d2bdfea7aa/cmd/gateway/spool_recovery_test.go#L133)。缺多实例独立卷之间的回放隔离断言。 |
 | 满载恢复耗时与至少 24 小时正常请求量在目标卷上验证，缩容和回滚前确认占用率为零并核查隔离目录。 | Missing · 目标持久卷上的真实日请求量、满载恢复时长及缩容回滚演练尚无直接证据。 |
 
@@ -191,3 +191,22 @@
 | 可信入口不得签发 `dept-llm-gateway`、`dept-prober` 或配置的拨测账号。 | Missing：实际服务测试覆盖证书与身份头边界。保留身份的签发约束需由可信入口联调验证。 |
 
 依据 D7。
+
+## Ledger Cold Start Gates Traffic Until Recovery
+
+依据[账本冷启动决策](../../../decisions/dept-llm-gateway/billing/20261221-ledger-cold-start.md) D1、D2。
+在独占卷为空或已有未确认记录时启动账本网关，在连接、编码检查和迁移期间分别中断数据库。
+过早引流会产生无法入账的请求，错误退出会使暂时故障需要人工恢复。验证恢复前的响应、上游次数、
+恢复后的账本与卷内容，逐条核对原幂等键，禁止丢失或重复计费。
+
+| 验证义务 | 证据 |
+| --- | --- |
+| 未就绪时存活 200，就绪及指标 503。合法业务 503，保留身份、路径校验，无上游调用，恢复后可以正常服务。 | Covered · [空卷与满槽冷启动](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/run_test.go#L77) |
+| 等待期间积压原件保持不变。恢复后同键、同工号、同用量仅入账一次再释放文件。 | Covered · [恢复并核对满槽积压](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/run_test.go#L77) |
+| 编码检查或迁移途中断线、等锁超时后重新初始化，已提交项不重复执行。 | Partial · [中断编码、等锁和迁移记录写入](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/startup_test.go#L48)、[迁移锁超时后恢复](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/startup_test.go#L83)。尚缺提交成功但应答丢失后跳过已提交项的直接断言。 |
+| 密码错误、库不存在、连接数已满及服务启动或关闭时重试，诊断不暴露驱动原文。 | Partial · [分类与脱敏](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/startup_test.go#L127)。尚缺真实密码错误切换为其他故障时的日志断言。 |
+| 连接串不可解析或编码非 UTF8 时明确失败。 | Covered · [无效配置](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/run_test.go#L611)、[不兼容库](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/run_test.go#L420) |
+| 迁移 SQL 明确失败或权限不足时退出，禁止开放业务。 | Covered · [迁移表不兼容时经 run 退出并保留积压](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/run_test.go#L77)、[权限 SQLSTATE 分类](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/startup_test.go#L127) |
+| 重试退避期间关停可中断。 | Covered · [取消等待](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/run_test.go#L580) |
+| 透明模式直接提供原有转发服务。 | Partial · [透明入口](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/run_test.go#L394)。尚未对监听后的首个请求做并发断言。 |
+| 主备同时就绪时，只有人工选定的活动实例收到业务流量。 | Missing · 需部署环境验证。 |
