@@ -201,12 +201,12 @@
 
 | 验证义务 | 证据 |
 | --- | --- |
-| 未就绪时存活 200，就绪及指标 503。合法业务 503，保留身份、路径校验，无上游调用，恢复后可以正常服务。 | Covered · [空卷与满槽冷启动](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/run_test.go#L77) |
-| 等待期间积压原件保持不变。恢复后同键、同工号、同用量仅入账一次再释放文件。 | Covered · [恢复并核对满槽积压](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/run_test.go#L77) |
-| 编码检查或迁移途中断线、等锁超时后重新初始化，已提交项不重复执行。 | Partial · [中断编码、等锁和迁移记录写入](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/startup_test.go#L48)、[迁移锁超时后恢复](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/startup_test.go#L83)。尚缺提交成功但应答丢失后跳过已提交项的直接断言。 |
-| 密码错误、库不存在、连接数已满及服务启动或关闭时重试，诊断不暴露驱动原文。 | Partial · [分类与脱敏](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/startup_test.go#L127)。尚缺真实密码错误切换为其他故障时的日志断言。 |
-| 连接串不可解析或编码非 UTF8 时明确失败。 | Covered · [无效配置](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/run_test.go#L611)、[不兼容库](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/run_test.go#L420) |
-| 迁移 SQL 明确失败或权限不足时退出，禁止开放业务。 | Covered · [迁移表不兼容时经 run 退出并保留积压](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/run_test.go#L77)、[权限 SQLSTATE 分类](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/startup_test.go#L127) |
-| 重试退避期间关停可中断。 | Covered · [取消等待](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/run_test.go#L580) |
-| 透明模式直接提供原有转发服务。 | Partial · [透明入口](https://github.com/ora-space/dept-llm-gateway/blob/be857e3aad50d340d439f94d4ba9fb7d788d7dd0/cmd/gateway/run_test.go#L394)。尚未对监听后的首个请求做并发断言。 |
-| 主备同时就绪时，只有人工选定的活动实例收到业务流量。 | Missing · 需部署环境验证。 |
+| 未就绪时存活 200，就绪及指标 503。合法业务 503，保留身份、路径校验，无上游调用，恢复后可以正常服务。 | Missing · 待实现合并后由落地运行补充 |
+| 等待期间积压原件保持不变。恢复后同键、同工号、同用量仅入账一次再释放文件。 | Missing · 待实现合并后由落地运行补充 |
+| 编码检查或迁移途中断线、等锁超时后重新初始化，已提交项不重复执行。 | Missing · 待实现合并后由落地运行补充 |
+| 密码错误、库不存在、连接数已满及服务启动或关闭时重试，诊断不暴露驱动原文。 | Missing · 待实现合并后由落地运行补充 |
+| 连接串不可解析或编码非 UTF8 时明确失败。 | Missing · 待实现合并后由落地运行补充 |
+| 迁移 SQL 明确失败或权限不足时退出，禁止开放业务。 | Missing · 待实现合并后由落地运行补充 |
+| 重试退避期间关停可中断。 | Missing · 待实现合并后由落地运行补充 |
+| 透明模式直接提供原有转发服务。 | Missing · 待实现合并后由落地运行补充 |
+| 主备同时就绪时，只有人工选定的活动实例收到业务流量。 | Missing · 待实现合并后由落地运行补充 |
