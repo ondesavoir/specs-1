@@ -113,7 +113,7 @@
 
 | 证据状态 | 验证义务与证据 |
 | --- | --- |
-| Missing | 以受控样本核实原件来源版本和字段语义，未知版本、同名回落身份、工作区编码碰撞或校验期间换号均不得授权迁移 |
+| Missing | 以受控样本核实原件来源版本和字段语义，未知版本不得凭原生字段迁移。两条路径均拒绝同名回落身份、工作区编码碰撞、证据冲突或校验期间换号 |
 | Missing | 独占列表分页及换号期间只显示当前账号有效映射。核对首次提示、迟到响应、删除、同 ID 不同工作区及回落 ACP，未知及异账号行不得透出。SDK 不支持列表不能作为过滤证据 |
 | Missing | 若启用共享目录新会话的插件归属凭据，验证成功返回前写入、同账号可用、异账号拒绝、旧记录不补签、替换及实例重建后拒绝、删除时失效 |
 | Partial | 临时目录验证[按会话导入且保留原件](https://github.com/ora-space/codeagent-agent-ora-plugin/blob/ce35f1754adfe1964ab35c50e611c79d82b18f07/tests/session-storage_test.ts#L90)、[拒绝错误身份后不发布映射](https://github.com/ora-space/codeagent-agent-ora-plugin/blob/ce35f1754adfe1964ab35c50e611c79d82b18f07/tests/session-storage_test.ts#L121)和[中断删除后续清理](https://github.com/ora-space/codeagent-agent-ora-plugin/blob/ce35f1754adfe1964ab35c50e611c79d82b18f07/tests/session-storage_test.ts#L249) |
