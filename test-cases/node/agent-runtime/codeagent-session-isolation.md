@@ -65,7 +65,7 @@
 - 风险为MCP 刷新或重附着被误拒。
 - 前置状态为管理进程已协商，存在存量会话。
 - 触发条件为列会话、新建、首次加载、恢复及并发重复加载。
-- 必须成立的行为是列表按归属去重，首次绑定重放协商，刷新在同一进程完成，失效后先回收再替换。
+- 必须成立的行为是列表只展示当前账号归属校验通过的已发布映射并去重，首次绑定重放协商，刷新在同一进程完成，失效后先回收再替换。
 - 禁止结果包括重复占位、管理进程接收 prompt 或未隔离的 fork。
 - 决策依据为 D1。
 
@@ -105,14 +105,17 @@
 ## Session History Survives Directory Isolation
 
 - 风险为旧记录丢失或跨用户读取。
-- 前置状态为旧目录有同工作区多份记录。
+- 前置状态为旧目录有同工作区多份记录。用同一份已证实可迁移的原始快照建立两个均无映射的独立副本。首次导入只改变当前 W3 登录，其余条件相同。
 - 触发条件为首次导入、途中崩溃、重启、关闭及显式删除。
-- 必须成立的行为是只导入对应记录，验证身份后发布映射，失败保留原件，重启复用，关闭保留历史。
+- 必须成立的行为是只导入对应记录，验证身份后发布映射，失败保留原件，重启复用，关闭保留历史。异账号或证据不足时必须在复制或启动导入进程前明确拒绝，原件逐字节不变且不发布映射。
 - 禁止结果包括路径逃逸、复制凭据、旧副本覆盖新记录或删除后复活。
 - 决策依据为 D3。
 
 | 证据状态 | 验证义务与证据 |
 | --- | --- |
+| Missing | 以受控样本核实原件来源版本和字段语义，未知版本、同名回落身份、工作区编码碰撞或校验期间换号均不得授权迁移 |
+| Missing | 独占列表分页及换号期间只显示当前账号有效映射。核对首次提示、迟到响应、删除、同 ID 不同工作区及回落 ACP，未知及异账号行不得透出。SDK 不支持列表不能作为过滤证据 |
+| Missing | 若启用共享目录新会话的插件归属凭据，验证成功返回前写入、同账号可用、异账号拒绝、旧记录不补签、替换及实例重建后拒绝、删除时失效 |
 | Partial | 临时目录验证[按会话导入且保留原件](https://github.com/ora-space/codeagent-agent-ora-plugin/blob/ce35f1754adfe1964ab35c50e611c79d82b18f07/tests/session-storage_test.ts#L90)、[拒绝错误身份后不发布映射](https://github.com/ora-space/codeagent-agent-ora-plugin/blob/ce35f1754adfe1964ab35c50e611c79d82b18f07/tests/session-storage_test.ts#L121)和[中断删除后续清理](https://github.com/ora-space/codeagent-agent-ora-plugin/blob/ce35f1754adfe1964ab35c50e611c79d82b18f07/tests/session-storage_test.ts#L249) |
 | Partial | [Windows 真机首次导入](https://github.com/ora-space/circus/issues/2285#issuecomment-7941451654) 中，CLI 在临时目录新建的记录首行有会话 ID 和工作区，缺少顶层账号，后续也没有三项同时匹配的记录。插件明确拒绝导入，未启动导入进程，原件不变。[归属拒绝用例](https://github.com/ora-space/codeagent-agent-ora-plugin/blob/a47a029cf172b1691bb085d9cf8172568349c8e0/tests/desktop-sessions_test.ts#L318-L373) 另覆盖同名回落身份、错误工作区和记录冲突 |
 | Missing | 可信原账号证据齐备的真实存量记录在同账号下成功迁移并由 CLI 重载，另验证附件保留与迁移中崩溃后的恢复 |
